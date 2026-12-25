@@ -13,7 +13,7 @@ a build script that gives **every user their own, freshly generated SMBIOS ident
 > [Third-party components and license](#third-party-components-and-license).
 
 ```bash
-git clone <this repository> Vostro-5630-Hackintosh
+git clone https://github.com/stonecoble97-arch/Dell-Vostro-5630-Hackintosh Vostro-5630-Hackintosh
 cd Vostro-5630-Hackintosh
 python3 scripts/make-efi.py          # Windows: py -3 scripts\make-efi.py
 # -> dist/EFI: your personalised, validated fast-boot EFI (to install macOS first, add --installer - see below)
@@ -53,7 +53,7 @@ Nothing in this project writes to a drive for you - you copy the folders yoursel
 1. **Clone and enter the folder** (skip this if you already have it):
 
    ```bash
-   git clone <this repository> Vostro-5630-Hackintosh
+   git clone https://github.com/stonecoble97-arch/Dell-Vostro-5630-Hackintosh Vostro-5630-Hackintosh
    cd Vostro-5630-Hackintosh
    ```
 
