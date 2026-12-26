@@ -38,6 +38,7 @@ extra [GPU package](#gpu-acceleration-after-installing-macos) you might need aft
 - [Why `smbios.local` must stay private](#why-smbioslocal-must-stay-private)
 - [Install the generated EFI](#install-the-generated-efi)
 - [GPU acceleration after installing macOS](#gpu-acceleration-after-installing-macos)
+- [Post-install fixes not in the repository](#post-install-fixes-not-in-the-repository)
 - [Known limitations](#known-limitations)
 - [Development status](#development-status)
 - [Troubleshooting build errors](#troubleshooting-build-errors)
@@ -331,6 +332,19 @@ and then restart. In short:
 The steps, the checksum check and the requirements are in
 [Installation, step 6](Documentation/Installation.md#6-gpu-acceleration-after-installing-macos). The EFI ships
 WhateverXe 0.9.0 with AMFIAnchor 0.1.2 - see [Graphics](Documentation/Graphics.md).
+
+
+## Post-install fixes not in the repository
+
+Two fixes from the maintainer's working laptop are installed **inside macOS** and are not shipped here. Both are
+optional: do them only if you see the problem.
+
+- **Headphones crackle, drop in volume or distort** - install **ALCPlugFix-Swift** with the Dell ALC295/ALC3254
+  verb list. The EFI already has the needed `alcverbs=1` boot argument. Steps and the verb list:
+  [Audio, "Headphones: crackle, volume drop or distortion"](Documentation/Audio.md#headphones-crackle-volume-drop-or-distortion-alcplugfix).
+- **HDMI monitor shows wrong colours** - add a macOS **display override** with deep colour and YCbCr removed from
+  the monitor's EDID, so macOS uses 8-bit RGB. Steps and the script:
+  [Graphics, "HDMI monitor shows wrong colours"](Documentation/Graphics.md#hdmi-monitor-shows-wrong-colours-display-override).
 
 ## Known limitations
 

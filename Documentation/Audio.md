@@ -51,6 +51,171 @@ Notes:
 - Source and documentation: [adjirade/IntelSST-DMIC](https://github.com/adjirade/IntelSST-DMIC) (BSD 3-Clause; a
   fork of [labrouss/TGLDmic](https://github.com/labrouss/TGLDmic)).
 
+
+## Headphones: crackle, volume drop or distortion (ALCPlugFix)
+
+**Status (maintainer-reported):** with `layout-id` 13 the headphone jack works, but on the maintainer's unit
+changing the volume or plugging the headphones in could cause crackle, a sudden volume drop or distortion.
+The fix is **ALCPlugFix-Swift**: a small root daemon that sends Realtek HD Audio commands (verbs) to the codec on
+boot, wake, plug/unplug and unmute. It is installed in macOS, **not** in this repository.
+
+It has three parts:
+
+| Piece | Where | Notes |
+|---|---|---|
+| Boot argument `alcverbs=1` | `boot-args` in `config.plist` | **Already in the template.** AppleALC 1.5.5 and newer need it so ALCPlugFix can send verbs to the codec |
+| `ALCPlugFix-Swift` daemon | `/usr/local/bin/ALCPlugFix` + `/Library/LaunchDaemons/com.black-dragon74.ALCPlugFix.plist` | Runs as root; restarts itself if it stops (`KeepAlive`) |
+| Verb list `ALC295-Dell.plist` | `/usr/local/etc/ALCPlugFix/ALC295-Dell.plist` | Node commands for the Dell ALC295 codec (same family as the ALC3254) |
+
+If your headphones do not crackle or change volume by themselves, you can skip this step.
+
+### Install ALCPlugFix-Swift
+
+1. Download the latest release from
+   [black-dragon74/ALCPlugFix-Swift](https://github.com/black-dragon74/ALCPlugFix-Swift/releases). The zip has the
+   `ALCPlugFix-Swift` binary, `sample.plist` and an `install.sh`.
+2. Save the maintainer's verb list as `ALC295-Dell.plist` (the text is at the end of this section).
+3. In Terminal, install the binary and the verb list:
+
+   ```shell
+   sudo mkdir -p /usr/local/etc/ALCPlugFix
+   sudo cp ALCPlugFix-Swift /usr/local/bin/ALCPlugFix
+   sudo cp ALC295-Dell.plist /usr/local/etc/ALCPlugFix/ALC295-Dell.plist
+   sudo chmod 755 /usr/local/bin/ALCPlugFix
+   sudo chmod 644 /usr/local/etc/ALCPlugFix/ALC295-Dell.plist
+   sudo chown root:wheel /usr/local/bin/ALCPlugFix /usr/local/etc/ALCPlugFix/ALC295-Dell.plist
+   ```
+4. Create `/Library/LaunchDaemons/com.black-dragon74.ALCPlugFix.plist` with this content:
+
+   ```xml
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0">
+   <dict>
+   	<key>KeepAlive</key>
+   	<true/>
+   	<key>Label</key>
+   	<string>com.black-dragon74.ALCPlugFix</string>
+   	<key>ProgramArguments</key>
+   	<array>
+   		<string>/usr/local/bin/ALCPlugFix</string>
+   		<string>/usr/local/etc/ALCPlugFix/ALC295-Dell.plist</string>
+   	</array>
+   	<key>RunAtLoad</key>
+   	<true/>
+   	<key>ServiceIPC</key>
+   	<false/>
+   </dict>
+   </plist>
+   ```
+5. Load the daemon and fix the file permissions:
+
+   ```shell
+   sudo chmod 644 /Library/LaunchDaemons/com.black-dragon74.ALCPlugFix.plist
+   sudo chown root:wheel /Library/LaunchDaemons/com.black-dragon74.ALCPlugFix.plist
+   sudo launchctl load -w /Library/LaunchDaemons/com.black-dragon74.ALCPlugFix.plist
+   ```
+6. Restart the laptop. Then test the headphones: plug them in, play music and move the volume slider. If macOS
+   asks, allow ALCPlugFix in *System Settings → Privacy & Security*.
+
+You can also run `install.sh` from the release zip and give it the verb list path when it asks for it.
+
+**Check:** `sudo launchctl list | grep ALCPlugFix` shows `com.black-dragon74.ALCPlugFix`.
+**Undo:** `sudo launchctl unload -w /Library/LaunchDaemons/com.black-dragon74.ALCPlugFix.plist`, delete the three
+files, restart.
+
+<details>
+<summary>Dell ALC295/ALC3254 verb list (ALC295-Dell.plist)</summary>
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>Comment</key>
+		<string>Command 1</string>
+		<key>Enabled</key>
+		<true/>
+		<key>Node ID</key>
+		<string>0x19</string>
+		<key>On Boot</key>
+		<true/>
+		<key>On Connect</key>
+		<true/>
+		<key>On Disconnect</key>
+		<true/>
+		<key>On Mute</key>
+		<false/>
+		<key>On Sleep</key>
+		<false/>
+		<key>On Unmute</key>
+		<true/>
+		<key>On Wake</key>
+		<true/>
+		<key>Param</key>
+		<string>0x24</string>
+		<key>Verb</key>
+		<string>SET_PIN_WIDGET_CONTROL</string>
+	</dict>
+	<dict>
+		<key>Comment</key>
+		<string>Command 2</string>
+		<key>Enabled</key>
+		<true/>
+		<key>Node ID</key>
+		<string>0x1b</string>
+		<key>On Boot</key>
+		<true/>
+		<key>On Connect</key>
+		<true/>
+		<key>On Disconnect</key>
+		<true/>
+		<key>On Mute</key>
+		<false/>
+		<key>On Sleep</key>
+		<false/>
+		<key>On Unmute</key>
+		<true/>
+		<key>On Wake</key>
+		<true/>
+		<key>Param</key>
+		<string>0x20</string>
+		<key>Verb</key>
+		<string>SET_PIN_WIDGET_CONTROL</string>
+	</dict>
+	<dict>
+		<key>Comment</key>
+		<string>Command 3</string>
+		<key>Enabled</key>
+		<true/>
+		<key>Node ID</key>
+		<string>0x14</string>
+		<key>On Boot</key>
+		<false/>
+		<key>On Connect</key>
+		<false/>
+		<key>On Disconnect</key>
+		<false/>
+		<key>On Mute</key>
+		<false/>
+		<key>On Sleep</key>
+		<false/>
+		<key>On Unmute</key>
+		<false/>
+		<key>On Wake</key>
+		<true/>
+		<key>Param</key>
+		<string>0x40</string>
+		<key>Verb</key>
+		<string>SET_PIN_WIDGET_CONTROL</string>
+	</dict>
+</array>
+</plist>
+```
+
+</details>
+
 ## Please do not
 
 - change `layout-id`, or add other `alcid=` / `alc-layout-id` style properties;

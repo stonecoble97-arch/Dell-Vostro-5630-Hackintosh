@@ -71,6 +71,150 @@ Tahoe 26.7.5. Install the matching WhateverXe-Graphics package; if graphics misb
 first. Experimental sleep/wake support is not used here; sleep remains limited to hibernate only. See
 [NOTICE.md](../NOTICE.md) and [Components](Components.md) for versions.
 
+
+## HDMI monitor shows wrong colours (display override)
+
+**Status (maintainer-reported):** on the maintainer's unit an HDMI monitor showed wrong colours with WhateverXe
+0.9.0. The monitor's EDID says it supports "deep colour" (10-bit) and YCbCr, and macOS then picks a mode that this
+WhateverXe build does not handle well.
+
+The fix is a **macOS display override**: a file with a copy of the monitor's EDID with the deep-colour and YCbCr
+claims removed. macOS then uses plain 8-bit RGB. It is a plain file under
+`/Library/Displays/Contents/Resources/Overrides/`. It does **not** change the EFI or any kext, and it is **not**
+part of this repository. You need to do this once for each HDMI monitor that shows the problem.
+
+### Steps (macOS, HDMI monitor plugged in and turned on)
+
+1. Save the Perl script below as `fix-hdmi-edid.pl` (for example in your home folder).
+2. Run it:
+
+   ```shell
+   sudo perl ~/fix-hdmi-edid.pl
+   ```
+   It prints `Wrote override for display ... -> /Library/Displays/Contents/Resources/Overrides/DisplayVendorID-.../DisplayProductID-...`.
+3. Unplug the HDMI cable and plug it in again, or restart the laptop. The external screen should now show correct
+   colours.
+
+**Check:** `ls -la /Library/Displays/Contents/Resources/Overrides/DisplayVendorID-*/` shows the override file.
+**Undo:** delete that file, then unplug/plug the HDMI cable or restart.
+
+If the script says *No external display found* or *could not read its EDID*, unplug and plug the HDMI cable, wait
+5 seconds and run it again. Files made by this script contain the marker `EDIDStandardRGBAuto`; the script does not
+touch other override files.
+
+<details>
+<summary>fix-hdmi-edid.pl</summary>
+
+```perl
+#!/usr/bin/perl
+# Vostro 5630 / WhateverXe 0.9.0: HDMI colour fix.
+# Writes a macOS display override with deep colour and YCbCr removed from the EDID.
+# Run on macOS with the HDMI monitor plugged in:  sudo perl fix-hdmi-edid.pl
+use strict;
+use warnings;
+use MIME::Base64;
+
+my $ROOT = '/Library/Displays/Contents/Resources/Overrides';
+my $MARK = 'EDIDStandardRGBAuto';
+
+sub patch_edid {
+    my @e = unpack('C*', shift);
+    return undef if @e < 256 || @e % 128;
+    my $changed = 0;
+    for (my $b = 128; $b + 128 <= @e; $b += 128) {
+        next unless $e[$b] == 0x02;                     # CTA-861 extension block
+        my $before = join(',', @e[$b .. $b+127]);
+        $e[$b+3] &= ~0x30 & 0xff;                       # no YCbCr 4:4:4 / 4:2:2
+        my $end = $e[$b+2]; $end = 127 if $end < 4 || $end > 127;
+        for (my $i = $b + 4; $i < $b + $end; ) {
+            my $tag = $e[$i] >> 5; my $len = $e[$i] & 31;
+            last if $i + $len >= $b + 127;
+            if ($tag == 3 && $len >= 6 && $e[$i+1]==0x03 && $e[$i+2]==0x0c && $e[$i+3]==0x00) {
+                $e[$i+6] &= ~0x78 & 0xff;               # HDMI VSDB: no deep colour
+            }
+            if ($tag == 3 && $len >= 7 && $e[$i+1]==0xd8 && $e[$i+2]==0x5d && $e[$i+3]==0xc4) {
+                $e[$i+7] &= ~0x07 & 0xff;               # HDMI Forum VSDB: no deep colour 4:2:0
+            }
+            $i += $len + 1;
+        }
+        my $s = 0; $s += $e[$b+$_] for 0..126;
+        $e[$b+127] = (256 - $s % 256) % 256;
+        $changed = 1 if join(',', @e[$b .. $b+127]) ne $before;
+    }
+    return $changed ? pack('C*', @e) : undef;
+}
+
+sub plist_xml {
+    my ($v, $p, $name, $edid) = @_;
+    my $b64 = encode_base64($edid, '');
+    my $n = defined $name ? "\t<key>DisplayProductName</key>\n\t<string>$name</string>\n" : "";
+    return <<"X";
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>DisplayProductID</key><integer>$p</integer>
+	<key>DisplayVendorID</key><integer>$v</integer>
+$n	<key>IODisplayEDID</key><data>$b64</data>
+	<key>$MARK</key><true/>
+</dict>
+</plist>
+X
+}
+
+my @disp;
+for my $line (split /\n/, `/usr/sbin/ioreg -lw0 -r -c AppleDisplay`) {
+    if ($line =~ /\+-o \S+\s+<class (\S+),/) { push @disp, { class => $1 }; next; }
+    next unless @disp;
+    $disp[-1]{v}    = $1 if $line =~ /^\s*"DisplayVendorID" = (\d+)/;
+    $disp[-1]{p}    = $1 if $line =~ /^\s*"DisplayProductID" = (\d+)/;
+    $disp[-1]{name} = $1 if $line =~ /^\s*"DisplayProductName" = "([^"]*)"/;
+    $disp[-1]{edid} = $1 if $line =~ /^\s*"IODisplayEDID" = <([0-9a-fA-F]+)>/;
+}
+
+if (!@disp) {
+    print "No external display found. Plug in the HDMI monitor, wait 5 seconds, and run again.\n";
+    exit 1;
+}
+
+my ($done, $failed) = (0, 0);
+for my $d (@disp) {
+    next unless $d->{class} eq 'AppleDisplay';
+    my ($v, $p, $hex, $name) = @$d{qw(v p edid name)};
+    if (!defined $v || !defined $p || !$hex) {
+        print "Found a display but could not read its EDID. Unplug and plug the HDMI cable, then run again.\n";
+        $failed++; next;
+    }
+    my $new = patch_edid(pack('H*', $hex));
+    my $dir  = sprintf('%s/DisplayVendorID-%x', $ROOT, $v);
+    my $file = sprintf('%s/DisplayProductID-%x', $dir, $p);
+    if (defined $new) {
+        system('/bin/mkdir', '-p', $dir) == 0 or do { print "Could not make folder $dir\n"; $failed++; next; };
+        open my $out, '>', "$file.tmp" or do { print "Could not write $file.tmp: $!\n"; $failed++; next; };
+        print $out plist_xml($v, $p, $name, $new);
+        close $out or do { print "Could not save $file.tmp: $!\n"; $failed++; next; };
+        chmod 0644, "$file.tmp";
+        rename "$file.tmp", $file or do { print "Could not move file to $file: $!\n"; $failed++; next; };
+        printf "Wrote override for display %04x:%04x -> %s (%d bytes)\n", $v, $p, $file, -s $file;
+        $done++;
+    } elsif (-e $file && open my $fh, '<', $file) {
+        local $/; my $old = <$fh>; close $fh;
+        if ($old =~ /$MARK/) {
+            printf "Override for display %04x:%04x is already in place: %s\n", $v, $p, $file;
+            $done++;
+        } else {
+            printf "Display %04x:%04x has an override file not made by this script; left it alone: %s\n", $v, $p, $file;
+            $failed++;
+        }
+    } else {
+        printf "Display %04x:%04x does not advertise deep colour or YCbCr; no override needed.\n", $v, $p;
+    }
+}
+exit(($done && !$failed) ? 0 : ($done ? 0 : 2));
+```
+
+</details>
+
 ## Please do not
 
 - enable `WhateverGreen` or `NootedGreen`, or add framebuffer / `AAPL,ig-platform-id` properties;
